@@ -98,6 +98,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(5), dp(5), dp(5), dp(5))
             background = rounded(Color.WHITE, 18, 0xFFDCE7F2.toInt())
         }
+        lateinit var hindiButton: Button
         val urduButton = Button(this).apply {
             text = "اردو"
             isAllCaps = false
@@ -111,7 +112,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setLanguageButtonState(hindiButton, false, blue)
             }
         }
-        val hindiButton = Button(this).apply {
+        hindiButton = Button(this).apply {
             text = "हिन्दी"
             isAllCaps = false
             textSize = 17f
@@ -124,7 +125,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setLanguageButtonState(urduButton, false, blue)
             }
         }
-        hindiButtonRef = hindiButton
         languageRow.addView(urduButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         languageRow.addView(hindiButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         page.addView(languageRow)
@@ -202,9 +202,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(page)
         })
     }
-
-    private var hindiButtonRef: Button? = null
-    private val hindiButton: Button get() = hindiButtonRef!!
 
     private fun setLanguageButtonState(button: Button, selected: Boolean, blue: Int) {
         button.setTextColor(if (selected) Color.WHITE else Color.rgb(31, 48, 68))
