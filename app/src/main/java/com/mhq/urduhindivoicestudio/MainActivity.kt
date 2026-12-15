@@ -479,7 +479,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 api.setImage(bitmap)
                 val extracted = api.getUTF8Text()?.trim().orEmpty()
-                api.end()
+                api.recycle()
                 bitmap.recycle()
                 runOnUiThread {
                     if (extracted.isNotBlank()) {
