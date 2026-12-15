@@ -27,6 +27,18 @@ jobs:
           curl -fL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.0.0/hin.traineddata -o app/src/main/assets/tessdata/hin.traineddata
           test -s app/src/main/assets/tessdata/urd.traineddata
           test -s app/src/main/assets/tessdata/hin.traineddata
+      - name: Download offline multilingual speech model
+        run: |
+          mkdir -p app/src/main/assets/whisper
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2 -o /tmp/whisper-tiny.tar.bz2
+          mkdir -p /tmp/whisper-tiny
+          tar -xjf /tmp/whisper-tiny.tar.bz2 -C /tmp/whisper-tiny
+          find /tmp/whisper-tiny -name 'tiny-encoder.int8.onnx' -exec cp {} app/src/main/assets/whisper/ \;
+          find /tmp/whisper-tiny -name 'tiny-decoder.int8.onnx' -exec cp {} app/src/main/assets/whisper/ \;
+          find /tmp/whisper-tiny -name 'tiny-tokens.txt' -exec cp {} app/src/main/assets/whisper/ \;
+          test -s app/src/main/assets/whisper/tiny-encoder.int8.onnx
+          test -s app/src/main/assets/whisper/tiny-decoder.int8.onnx
+          test -s app/src/main/assets/whisper/tiny-tokens.txt
       - name: Build debug APK
         run: gradle :app:assembleDebug
       - name: Upload APK
