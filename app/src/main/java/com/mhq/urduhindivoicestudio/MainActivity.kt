@@ -309,26 +309,42 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setLanguageButtonState(femaleVoiceButton, voiceGender == "female", blue)
     }
 
+    private fun findVoiceForGender(voices: List<Voice>, gender: String): Voice? {
+        val markers = if (gender == "male")
+            listOf("male", "man", "masculine", "m1", "pratham", "fasih")
+        else
+            listOf("female", "woman", "feminine", "f1", "priyamvada", "kalpana")
+        return voices.firstOrNull { voice ->
+            val n = voice.name.lowercase(Locale.ROOT)
+            markers.any { marker -> n.contains(marker) }
+        }
+    }
+
     private fun chooseVoiceGender(gender: String) {
         voiceGender = gender
         updateVoiceButtons()
-        if (ttsReady) {
-            val available = tts.voices.orEmpty().filter {
-                it.locale.language == language && !it.isNetworkConnectionRequired
-            }
-            val match = available.firstOrNull { voice ->
-                val n = voice.name.lowercase(Locale.ROOT)
-                if (gender == "male") listOf("male", "man", "masculine", "m1", "male").any { n.contains(it) }
-                else listOf("female", "woman", "feminine", "f1", "female").any { n.contains(it) }
-            }
-            status.text = if (match != null) {
-                tts.voice = match
-                if (gender == "male") "مردانہ آف لائن آواز منتخب ہو گئی۔" else "زنانہ آف لائن آواز منتخب ہو گئی۔"
-            } else {
-                if (gender == "male") "اس فون کے TTS انجن میں اس زبان کی مردانہ آواز شناخت نہیں ہوئی۔ دوسرا انجن یا وائس ڈیٹا درکار ہو سکتا ہے۔"
-                else "اس فون کے TTS انجن میں اس زبان کی زنانہ آواز شناخت نہیں ہوئی۔ دوسرا انجن یا وائس ڈیٹا درکار ہو سکتا ہے۔"
-            }
+        if (!ttsReady) {
+            status.text = "آواز کا انجن ابھی تیار نہیں ہوا۔"
+            return
         }
+        if (tts.setLanguage(selectedLocale()) < TextToSpeech.LANG_AVAILABLE) {
+            status.text = "منتخب زبان کی وائس اس فون میں موجود نہیں۔"
+            return
+        }
+        val available = tts.voices.orEmpty().filter {
+            it.locale.language == language && !it.isNetworkConnectionRequired
+        }
+        val match = findVoiceForGender(available, gender)
+        if (match == null) {
+            val names = available.joinToString { it.name }.ifBlank { "کوئی آف لائن وائس نہیں" }
+            status.text = if (gender == "male")
+                "مردانہ آواز دستیاب نہیں۔ ایپ زنانہ آواز کو مردانہ ظاہر نہیں کرے گی۔ دستیاب وائسز: $names"
+            else
+                "زنانہ آواز دستیاب نہیں۔ دستیاب وائسز: $names"
+            return
+        }
+        tts.voice = match
+        status.text = if (gender == "male") "مردانہ آواز منتخب ہے: ${match.name}" else "زنانہ آواز منتخب ہے: ${match.name}"
     }
 
     private fun prepareVoice(): Boolean {
@@ -353,23 +369,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val offlineVoices = tts.voices.orEmpty().filter {
             it.locale.language == language && !it.isNetworkConnectionRequired
         }
-        val selectedVoice = offlineVoices.firstOrNull { voice ->
-            val n = voice.name.lowercase(Locale.ROOT)
-            if (voiceGender == "male") listOf("male", "man", "masculine", "m1").any { n.contains(it) }
-            else listOf("female", "woman", "feminine", "f1").any { n.contains(it) }
-        }
-        if (selectedVoice != null) {
-            tts.voice = selectedVoice
-            status.text = if (voiceGender == "male") "مردانہ آف لائن آواز منتخب ہے۔" else "زنانہ آف لائن آواز منتخب ہے۔"
-        } else {
-            status.text = if (offlineVoices.isEmpty())
-                "آف لائن آواز نہیں ملی؛ فون کا موجودہ TTS انجن نیٹ ورک مانگ سکتا ہے۔"
-            else if (voiceGender == "male")
-                "مردانہ آواز اس فون میں دستیاب نہیں؛ فون کی موجودہ آواز استعمال ہوگی۔"
+        val selectedVoice = findVoiceForGender(offlineVoices, voiceGender)
+        if (selectedVoice == null) {
+            val names = offlineVoices.joinToString { it.name }.ifBlank { "کوئی آف لائن وائس نہیں" }
+            status.text = if (voiceGender == "male")
+                "اس زبان کی مردانہ آف لائن آواز دستیاب نہیں۔ دستیاب وائسز: $names"
             else
-                "زنانہ آواز اس فون میں دستیاب نہیں؛ فون کی موجودہ آواز استعمال ہوگی۔"
-            if (offlineVoices.isNotEmpty()) tts.voice = offlineVoices.first()
+                "اس زبان کی زنانہ آف لائن آواز دستیاب نہیں۔ دستیاب وائسز: $names"
+            return false
         }
+        tts.voice = selectedVoice
+        status.text = if (voiceGender == "male") "مردانہ آواز منتخب ہے: ${selectedVoice.name}" else "زنانہ آواز منتخب ہے: ${selectedVoice.name}"
         return true
     }
 
@@ -624,6 +634,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (!api.init(dataPath, code, TessBaseAPI.OEM_LSTM_ONLY)) {
                     throw IllegalStateException("منتخب زبان کا OCR ماڈل شروع نہیں ہو سکا")
                 }
+                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+                api.setVariable("preserve_interword_spaces", "1")
                 api.setImage(bitmap)
                 val extracted = api.getUTF8Text()?.trim().orEmpty()
                 api.recycle()
