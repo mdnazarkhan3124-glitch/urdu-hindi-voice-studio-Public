@@ -478,7 +478,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     throw IllegalStateException("منتخب زبان کا OCR ماڈل شروع نہیں ہو سکا")
                 }
                 api.setImage(bitmap)
-                val extracted = api.utF8Text?.trim().orEmpty()
+                val extracted = api.getUTF8Text()?.trim().orEmpty()
                 api.end()
                 bitmap.recycle()
                 runOnUiThread {
