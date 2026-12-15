@@ -21,6 +21,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.*
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import androidx.core.app.ActivityCompat
 import java.io.File
 import java.util.Locale
@@ -164,8 +167,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         secondaryRow.addView(secondaryButton("🎙  بول کر لکھیں") { startSpeechRecognition() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
         page.addView(secondaryRow, topMargin(10))
         page.addView(secondaryButton("▧  تصویر منتخب کریں") {
-            status.text = "تصویر سے متن نکالنے کا OCR فیچر ابھی مکمل نہیں ہے۔"
-            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }, 41)
+            val picker = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+            startActivityForResult(Intent.createChooser(picker, "تصویر منتخب کریں"), 41)
         }, topMargin(10))
 
         val statusCard = LinearLayout(this).apply {
@@ -387,7 +390,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (recognized != null) inputText.setText(recognized)
                 status.text = "شناخت مکمل؛ آف لائن کام کرنا منتخب provider پر منحصر ہے۔"
             }
-            override fun onError(error: Int) { status.text = "آواز شناخت نہیں ہو سکی (خرابی: $error)" }
+            override fun onError(error: Int) {
+                status.text = when (error) {
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+                        if (language == "ur") "اس فون کی Speech Recognition سروس اردو (ur-PK) کو سپورٹ نہیں کرتی۔ اردو کے لیے الگ شناختی ماڈل درکار ہے۔"
+                        else "اس فون کی Speech Recognition سروس ہندی (hi-IN) کو سپورٹ نہیں کرتی۔ ہندی کے لیے الگ شناختی ماڈل درکار ہے۔"
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                        "منتخب زبان کا شناختی ڈیٹا فون میں دستیاب نہیں۔ فون کی Speech/Voice settings میں زبان کا ڈیٹا چیک کریں۔"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "مائیکروفون کی اجازت نہیں ملی۔ App permissions میں Microphone کی اجازت دیں۔"
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        "آواز واضح نہیں ملی۔ دوبارہ کوشش کریں اور مائیک کے قریب بولیں۔"
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                        "آواز شناخت کرنے والا انجن مصروف ہے۔ چند لمحے بعد دوبارہ کوشش کریں۔"
+                    else -> "آواز شناخت نہیں ہو سکی (خرابی: $error)۔ فون کی Speech Recognition سروس دستیاب نہیں یا منتخب زبان سپورٹ نہیں کرتی۔"
+                }
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -402,6 +420,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         }
         recognizer?.startListening(intent)
+    }
+
+    @Deprecated("Deprecated in Android, retained for compatibility with the image picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 41 || resultCode != RESULT_OK || data?.data == null) return
+        val imageUri = data.data!!
+        if (language == "ur") {
+            status.text = "اردو تصویر خوانی کے لیے اردو رسم الخط کا OCR ماڈل درکار ہے۔ موجودہ بلڈ میں اردو OCR ابھی شامل نہیں۔"
+            return
+        }
+        try {
+            val image = InputImage.fromFilePath(this, imageUri)
+            status.text = "تصویر سے ہندی متن پڑھا جا رہا ہے…"
+            val textRecognizer = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+            textRecognizer.process(image)
+                .addOnSuccessListener { result ->
+                    val extracted = result.text.trim()
+                    if (extracted.isNotEmpty()) {
+                        inputText.setText(extracted)
+                        status.text = "تصویر سے ہندی متن نکال کر تحریری خانے میں ڈال دیا گیا۔"
+                    } else {
+                        status.text = "تصویر میں ہندی متن نہیں ملا۔ صاف اور سیدھی تصویر منتخب کریں۔"
+                    }
+                    textRecognizer.close()
+                }
+                .addOnFailureListener { error ->
+                    status.text = "تصویر سے متن نہیں نکل سکا: ${error.localizedMessage ?: "OCR خرابی"}"
+                    textRecognizer.close()
+                }
+        } catch (error: Exception) {
+            status.text = "تصویر کھولی نہیں جا سکی: ${error.localizedMessage ?: "نامعلوم خرابی"}"
+        }
     }
 
     override fun onDestroy() {
