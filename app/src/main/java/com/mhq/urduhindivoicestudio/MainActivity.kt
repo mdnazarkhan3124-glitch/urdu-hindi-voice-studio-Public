@@ -110,7 +110,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         page.addView(header, LinearLayout.LayoutParams(-1, -2))
 
-        page.addView(sectionTitle("زبان منتخب کریں", "اپنی تحریر کی زبان منتخب کریں"), topMargin(10))
+        page.addView(sectionTitle("زبان منتخب کریں", "اپنی تحریر کی زبان منتخب کریں"), topMargin(6))
         val languageRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(5), dp(5), dp(5), dp(5))
@@ -202,20 +202,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         page.addView(sectionTitle("آواز کے اختیارات", "سنیں یا آڈیو فائل بنائیں"), topMargin(11))
         page.addView(primaryButton("▶   متن کو آواز میں سنیں", blue) { speak() }, topMargin(8))
-        page.addView(primaryButton("♫   آڈیو فائل محفوظ کریں  (WAV)", navy) { saveAudio() }, topMargin(10))
+        page.addView(primaryButton("♫   آڈیو فائل محفوظ کریں  (WAV)", navy) { saveAudio() }, topMargin(6))
 
         val playbackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         playbackRow.addView(secondaryButton("Ⅱ  روکیں") { pauseSpeech() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
         playbackRow.addView(secondaryButton("▶  دوبارہ چلائیں") { resumeSpeech() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
         playbackRow.addView(secondaryButton("■  اسٹاپ") { stopSpeech() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
-        page.addView(playbackRow, topMargin(10))
+        page.addView(playbackRow, topMargin(6))
 
         speechButton = primaryButton("🎙  بول کر لکھیں", blue) { startSpeechRecognition() }
-        page.addView(speechButton, topMargin(10))
+        page.addView(speechButton, topMargin(6))
         page.addView(secondaryButton("▧  تصویر منتخب کریں") {
             val picker = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
             startActivityForResult(Intent.createChooser(picker, "تصویر منتخب کریں"), 41)
-        }, topMargin(10))
+        }, topMargin(6))
 
         val statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
