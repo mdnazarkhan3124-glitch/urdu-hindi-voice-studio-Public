@@ -9,9 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -22,6 +22,11 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.*
 import com.googlecode.tesseract.android.TessBaseAPI
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import android.graphics.BitmapFactory
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -32,7 +37,9 @@ import java.util.Locale
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private var ttsReady = false
-    private var recognizer: SpeechRecognizer? = null
+    private var audioRecord: AudioRecord? = null
+    private lateinit var speechButton: Button
+    @Volatile private var isRecording = false
     private lateinit var inputText: EditText
     private lateinit var status: TextView
     private var language = "ur"
@@ -165,7 +172,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val secondaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         secondaryRow.addView(secondaryButton("■  اسٹاپ") { if (ttsReady) tts.stop() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
-        secondaryRow.addView(secondaryButton("🎙  بول کر لکھیں") { startSpeechRecognition() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
+        speechButton = secondaryButton("🎙  بول کر لکھیں") { startSpeechRecognition() }
+        secondaryRow.addView(speechButton, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
         page.addView(secondaryRow, topMargin(10))
         page.addView(secondaryButton("▧  تصویر منتخب کریں") {
             val picker = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
@@ -374,69 +382,83 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startSpeechRecognition() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            status.text = "اس فون پر Speech Recognition سروس دستیاب نہیں۔"
+        if (isRecording) {
+            isRecording = false
+            try { audioRecord?.stop() } catch (_: Exception) {}
+            speechButton.text = "🎙  بول کر لکھیں"
+            status.text = "ریکارڈنگ بند ہو رہی ہے، متن تیار کیا جا رہا ہے…"
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 7)
+            status.text = "بول کر لکھنے کے لیے مائیکروفون کی اجازت دیں، پھر دوبارہ بٹن دبائیں۔"
             return
         }
-        recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        recognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { status.text = "اب بولیں…" }
-            override fun onResults(results: Bundle?) {
-                val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (recognized != null) inputText.setText(recognized)
-                status.text = "شناخت مکمل؛ آف لائن کام کرنا منتخب provider پر منحصر ہے۔"
-            }
-            override fun onError(error: Int) {
-                status.text = when (error) {
-                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
-                        if (language == "ur") "اس فون کی Speech Recognition سروس اردو (ur-PK) کو سپورٹ نہیں کرتی۔ اردو کے لیے الگ شناختی ماڈل درکار ہے۔"
-                        else "اس فون کی Speech Recognition سروس ہندی (hi-IN) کو سپورٹ نہیں کرتی۔ ہندی کے لیے الگ شناختی ماڈل درکار ہے۔"
-                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                        "منتخب زبان کا شناختی ڈیٹا فون میں دستیاب نہیں۔ فون کی Speech/Voice settings میں زبان کا ڈیٹا چیک کریں۔"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        "مائیکروفون کی اجازت نہیں ملی۔ App permissions میں Microphone کی اجازت دیں۔"
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        "آواز واضح نہیں ملی۔ دوبارہ کوشش کریں اور مائیک کے قریب بولیں۔"
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
-                        "آواز شناخت کرنے والا انجن مصروف ہے۔ چند لمحے بعد دوبارہ کوشش کریں۔"
-                    else -> "آواز شناخت نہیں ہو سکی (خرابی: $error)۔ فون کی Speech Recognition سروس دستیاب نہیں یا منتخب زبان سپورٹ نہیں کرتی۔"
+        isRecording = true
+        speechButton.text = "■  ریکارڈنگ مکمل کریں"
+        status.text = "آف لائن آواز کا ماڈل تیار ہو رہا ہے…"
+        Thread {
+            var localRecorder: AudioRecord? = null
+            var localRecognizer: OfflineRecognizer? = null
+            try {
+                val modelDir = "whisper"
+                val modelConfig = OfflineModelConfig(
+                    whisper = OfflineWhisperModelConfig(
+                        encoder = "$modelDir/tiny-encoder.int8.onnx",
+                        decoder = "$modelDir/tiny-decoder.int8.onnx",
+                        language = if (language == "ur") "ur" else "hi",
+                        task = "transcribe"
+                    ),
+                    tokens = "$modelDir/tiny-tokens.txt",
+                    modelType = "whisper"
+                )
+                localRecognizer = OfflineRecognizer(
+                    assetManager = assets,
+                    config = OfflineRecognizerConfig(
+                        featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                        modelConfig = modelConfig,
+                        decodingMethod = "greedy_search"
+                    )
+                )
+                val sampleRate = 16000
+                val minBuffer = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (minBuffer <= 0) throw IllegalStateException("مائیکروفون شروع نہیں ہو سکا")
+                localRecorder = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2)
+                audioRecord = localRecorder
+                if (localRecorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("مائیکروفون دستیاب نہیں")
+                localRecorder.startRecording()
+                runOnUiThread { status.text = "اب بولیں؛ مکمل ہونے پر ریکارڈنگ مکمل کریں دبائیں۔" }
+                val buffer = ShortArray(2048)
+                val recorded = ArrayList<Float>()
+                while (isRecording) {
+                    val count = localRecorder.read(buffer, 0, buffer.size)
+                    if (count > 0) for (i in 0 until count) recorded.add(buffer[i] / 32768.0f)
                 }
-            }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (language == "ur") "ur-PK" else "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
-        recognizer?.startListening(intent)
-    }
-
-    private fun copyTessAssetsIfNeeded(): File {
-        val tessDir = File(filesDir, "tessdata")
-        if (!tessDir.exists()) tessDir.mkdirs()
-        listOf("urd", "hin").forEach { code ->
-            val target = File(tessDir, "$code.traineddata")
-            if (!target.exists() || target.length() == 0L) {
-                assets.open("tessdata/$code.traineddata").use { input ->
-                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                try { localRecorder.stop() } catch (_: Exception) {}
+                localRecorder.release()
+                audioRecord = null
+                if (recorded.isEmpty()) throw IllegalStateException("آواز ریکارڈ نہیں ہوئی؛ دوبارہ کوشش کریں۔")
+                runOnUiThread { status.text = "آواز کو آف لائن متن میں بدلا جا رہا ہے…" }
+                val stream = localRecognizer.createStream()
+                stream.acceptWaveform(recorded.toFloatArray(), sampleRate = sampleRate)
+                localRecognizer.decode(stream)
+                val resultText = localRecognizer.getResult(stream).text.trim()
+                stream.release()
+                runOnUiThread {
+                    if (resultText.isNotBlank()) { inputText.setText(resultText); status.text = "آف لائن آواز کی شناخت مکمل ہو گئی۔" }
+                    else status.text = "آواز سے متن نہیں بن سکا۔ واضح آواز کے ساتھ دوبارہ کوشش کریں۔"
+                    speechButton.text = "🎙  بول کر لکھیں"
                 }
+            } catch (error: Exception) {
+                runOnUiThread { status.text = "آف لائن آواز کی شناخت شروع نہیں ہو سکی: " + (error.localizedMessage ?: "خرابی"); speechButton.text = "🎙  بول کر لکھیں" }
+            } finally {
+                try { localRecorder?.release() } catch (_: Exception) {}
+                audioRecord = null
+                localRecognizer?.release()
+                isRecording = false
             }
-        }
-        return filesDir
+        }.start()
     }
-
     @Deprecated("Deprecated in Android, retained for compatibility with the image picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -479,7 +501,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        recognizer?.destroy()
+        isRecording = false
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
         if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
         super.onDestroy()
     }
