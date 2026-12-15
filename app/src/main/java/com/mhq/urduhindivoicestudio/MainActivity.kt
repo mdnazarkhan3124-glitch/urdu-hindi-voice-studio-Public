@@ -43,6 +43,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var inputText: EditText
     private lateinit var status: TextView
     private var language = "ur"
+    private var voiceGender = "female"
+    private var playbackText = ""
+    @Volatile private var playbackCharIndex = 0
+    @Volatile private var playbackPaused = false
+    private lateinit var maleVoiceButton: Button
+    private lateinit var femaleVoiceButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -140,6 +146,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         languageRow.addView(hindiButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         page.addView(languageRow)
 
+        page.addView(sectionTitle("آواز کی قسم منتخب کریں", "فون میں دستیاب مردانہ یا زنانہ آواز منتخب کریں"), topMargin(18))
+        val voiceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = rounded(Color.WHITE, 18, 0xFFDCE7F2.toInt())
+        }
+        maleVoiceButton = Button(this).apply {
+            text = "♂ مردانہ آواز"
+            isAllCaps = false
+            textSize = 15f
+            setOnClickListener { chooseVoiceGender("male") }
+        }
+        femaleVoiceButton = Button(this).apply {
+            text = "♀ زنانہ آواز"
+            isAllCaps = false
+            textSize = 15f
+            setOnClickListener { chooseVoiceGender("female") }
+        }
+        voiceRow.addView(maleVoiceButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        voiceRow.addView(femaleVoiceButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        page.addView(voiceRow)
+        updateVoiceButtons(blue)
+
         page.addView(sectionTitle("اپنا متن لکھیں", "یہاں اپنا اردو یا ہندی پیغام درج کریں"), topMargin(22))
         val editorCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -158,6 +187,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = null
         }
         editorCard.addView(inputText, LinearLayout.LayoutParams(-1, -2))
+        editorCard.addView(secondaryButton("✕  تمام عبارت مٹائیں") {
+            inputText.text.clear()
+            status.text = "تحریری خانہ صاف کر دیا گیا۔"
+        }, topMargin(8))
         editorCard.addView(TextView(this).apply {
             text = "آواز بنانے سے پہلے اپنا متن اچھی طرح دیکھ لیں۔"
             textSize = 12f
@@ -170,11 +203,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         page.addView(primaryButton("▶   متن کو آواز میں سنیں", blue) { speak() }, topMargin(8))
         page.addView(primaryButton("♫   آڈیو فائل محفوظ کریں  (WAV)", navy) { saveAudio() }, topMargin(10))
 
-        val secondaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        secondaryRow.addView(secondaryButton("■  اسٹاپ") { if (ttsReady) tts.stop() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
-        speechButton = secondaryButton("🎙  بول کر لکھیں") { startSpeechRecognition() }
-        secondaryRow.addView(speechButton, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
-        page.addView(secondaryRow, topMargin(10))
+        val playbackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        playbackRow.addView(secondaryButton("Ⅱ  روکیں") { pauseSpeech() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(5) })
+        playbackRow.addView(secondaryButton("▶  دوبارہ چلائیں") { resumeSpeech() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
+        playbackRow.addView(secondaryButton("■  اسٹاپ") { stopSpeech() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(5) })
+        page.addView(playbackRow, topMargin(10))
+
+        speechButton = primaryButton("🎙  بول کر لکھیں", blue) { startSpeechRecognition() }
+        page.addView(speechButton, topMargin(10))
         page.addView(secondaryButton("▧  تصویر منتخب کریں") {
             val picker = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
             startActivityForResult(Intent.createChooser(picker, "تصویر منتخب کریں"), 41)
@@ -266,6 +302,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun selectedLocale(): Locale =
         if (language == "ur") Locale("ur", "PK") else Locale("hi", "IN")
 
+    private fun updateVoiceButtons(blue: Int = Color.rgb(30, 105, 190)) {
+        if (!::maleVoiceButton.isInitialized || !::femaleVoiceButton.isInitialized) return
+        setLanguageButtonState(maleVoiceButton, voiceGender == "male", blue)
+        setLanguageButtonState(femaleVoiceButton, voiceGender == "female", blue)
+    }
+
+    private fun chooseVoiceGender(gender: String) {
+        voiceGender = gender
+        updateVoiceButtons()
+        if (ttsReady) {
+            val available = tts.voices.orEmpty().filter {
+                it.locale.language == language && !it.isNetworkConnectionRequired
+            }
+            val match = available.firstOrNull { voice ->
+                val n = voice.name.lowercase(Locale.ROOT)
+                if (gender == "male") listOf("male", "man", "masculine", "m1", "male").any { n.contains(it) }
+                else listOf("female", "woman", "feminine", "f1", "female").any { n.contains(it) }
+            }
+            status.text = if (match != null) {
+                tts.voice = match
+                if (gender == "male") "مردانہ آف لائن آواز منتخب ہو گئی۔" else "زنانہ آف لائن آواز منتخب ہو گئی۔"
+            } else {
+                if (gender == "male") "اس فون کے TTS انجن میں اس زبان کی مردانہ آواز شناخت نہیں ہوئی۔ دوسرا انجن یا وائس ڈیٹا درکار ہو سکتا ہے۔"
+                else "اس فون کے TTS انجن میں اس زبان کی زنانہ آواز شناخت نہیں ہوئی۔ دوسرا انجن یا وائس ڈیٹا درکار ہو سکتا ہے۔"
+            }
+        }
+    }
+
     private fun prepareVoice(): Boolean {
         if (!ttsReady) {
             status.text = "آواز کا انجن ابھی تیار نہیں؛ چند لمحے بعد دوبارہ کوشش کریں۔"
@@ -285,14 +349,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "منتخب زبان کی آواز شروع نہیں ہو سکی۔ TTS انجن یا زبان کا وائس ڈیٹا چیک کریں۔"
             return false
         }
-        val offlineVoice: Voice? = tts.voices?.firstOrNull {
+        val offlineVoices = tts.voices.orEmpty().filter {
             it.locale.language == language && !it.isNetworkConnectionRequired
         }
-        if (offlineVoice != null) {
-            tts.voice = offlineVoice
-            status.text = "فون کی دستیاب آف لائن آواز منتخب کر لی گئی ہے۔"
+        val selectedVoice = offlineVoices.firstOrNull { voice ->
+            val n = voice.name.lowercase(Locale.ROOT)
+            if (voiceGender == "male") listOf("male", "man", "masculine", "m1").any { n.contains(it) }
+            else listOf("female", "woman", "feminine", "f1").any { n.contains(it) }
+        }
+        if (selectedVoice != null) {
+            tts.voice = selectedVoice
+            status.text = if (voiceGender == "male") "مردانہ آف لائن آواز منتخب ہے۔" else "زنانہ آف لائن آواز منتخب ہے۔"
         } else {
-            status.text = "آف لائن آواز نہیں ملی؛ فون کا موجودہ TTS انجن نیٹ ورک مانگ سکتا ہے۔"
+            status.text = if (offlineVoices.isEmpty())
+                "آف لائن آواز نہیں ملی؛ فون کا موجودہ TTS انجن نیٹ ورک مانگ سکتا ہے۔"
+            else if (voiceGender == "male")
+                "مردانہ آواز اس فون میں دستیاب نہیں؛ فون کی موجودہ آواز استعمال ہوگی۔"
+            else
+                "زنانہ آواز اس فون میں دستیاب نہیں؛ فون کی موجودہ آواز استعمال ہوگی۔"
+            if (offlineVoices.isNotEmpty()) tts.voice = offlineVoices.first()
         }
         return true
     }
@@ -304,10 +379,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onStart(utteranceId: String?) {
                     runOnUiThread { status.text = "آواز تیار ہو رہی ہے…" }
                 }
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    if (utteranceId == "studio-play") playbackCharIndex = start
+                }
                 override fun onDone(utteranceId: String?) {
                     runOnUiThread {
                         if (utteranceId == "studio-save") saveGeneratedAudio()
-                        else status.text = "آواز مکمل ہو گئی۔"
+                        else {
+                            playbackPaused = false
+                            playbackCharIndex = 0
+                            playbackText = ""
+                            status.text = "آواز مکمل ہو گئی۔"
+                        }
                     }
                 }
                 override fun onError(utteranceId: String?) {
@@ -325,8 +408,50 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val value = inputText.text.toString().trim()
         if (value.isEmpty()) { status.text = "پہلے متن لکھیں۔"; return }
         if (!prepareVoice()) return
-        val result = tts.speak(value, TextToSpeech.QUEUE_FLUSH, null, "studio-play")
+        playbackText = value
+        playbackCharIndex = 0
+        playbackPaused = false
+        speakFromCurrentPosition()
+    }
+
+    private fun speakFromCurrentPosition() {
+        if (playbackText.isBlank()) {
+            playbackText = inputText.text.toString().trim()
+            playbackCharIndex = 0
+        }
+        if (playbackText.isBlank()) { status.text = "پہلے متن لکھیں۔"; return }
+        if (!prepareVoice()) return
+        val start = playbackCharIndex.coerceIn(0, playbackText.length)
+        val remaining = playbackText.substring(start).trimStart()
+        if (remaining.isBlank()) {
+            playbackText = ""
+            playbackCharIndex = 0
+            status.text = "آواز مکمل ہو گئی۔"
+            return
+        }
+        playbackPaused = false
+        val result = tts.speak(remaining, TextToSpeech.QUEUE_FLUSH, null, "studio-play")
         if (result == TextToSpeech.ERROR) status.text = "آواز چلانے میں خرابی؛ فون کا TTS انجن چیک کریں۔"
+    }
+
+    private fun pauseSpeech() {
+        if (!ttsReady || playbackText.isBlank()) return
+        playbackPaused = true
+        tts.stop()
+        status.text = "آواز روک دی گئی ہے۔ دوبارہ چلانے کے لیے Play دبائیں۔"
+    }
+
+    private fun resumeSpeech() {
+        if (playbackPaused && playbackText.isNotBlank()) speakFromCurrentPosition()
+        else speak()
+    }
+
+    private fun stopSpeech() {
+        if (ttsReady) tts.stop()
+        playbackPaused = false
+        playbackText = ""
+        playbackCharIndex = 0
+        status.text = "آواز مکمل طور پر بند کر دی گئی۔"
     }
 
     private fun saveAudio() {
@@ -420,6 +545,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         decodingMethod = "greedy_search"
                     )
                 )
+                if (!isRecording) {
+                    runOnUiThread {
+                        speechButton.text = "🎙  بول کر لکھیں"
+                        status.text = "ریکارڈنگ شروع ہونے سے پہلے منسوخ کر دی گئی۔ دوبارہ بٹن دبائیں۔"
+                    }
+                    return@Thread
+                }
                 val sampleRate = 16000
                 val minBuffer = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minBuffer <= 0) throw IllegalStateException("مائیکروفون شروع نہیں ہو سکا")
