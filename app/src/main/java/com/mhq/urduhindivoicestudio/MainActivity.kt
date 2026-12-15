@@ -16,6 +16,10 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.view.Gravity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.View
 import android.widget.*
 import androidx.core.app.ActivityCompat
 import java.io.File
@@ -36,63 +40,219 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int = 18, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
     private fun buildUi() {
+        val navy = Color.rgb(17, 55, 96)
+        val blue = Color.rgb(30, 105, 190)
+        val pale = Color.rgb(241, 247, 253)
+        val ink = Color.rgb(31, 48, 68)
+        val muted = Color.rgb(104, 121, 140)
+
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 24)
-            setBackgroundColor(0xFFF3F7FC.toInt())
+            setPadding(dp(18), dp(18), dp(18), dp(24))
+            setBackgroundColor(pale)
         }
-        page.addView(TextView(this).apply {
-            text = "Urdu Hindi Voice Studio"
-            textSize = 24f
-            setTextColor(0xFF123B68.toInt())
-            gravity = Gravity.CENTER
-        })
-        page.addView(TextView(this).apply {
-            text = "اردو اور हिन्दी — آواز اور متن"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 18)
-        })
 
-        val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        languageRow.addView(Button(this).apply {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(navy, blue)
+            ).apply { cornerRadius = dp(24).toFloat() }
+            elevation = dp(4).toFloat()
+        }
+        header.addView(TextView(this).apply {
+            text = "URDU HINDI VOICE STUDIO"
+            textSize = 12f
+            letterSpacing = 0.12f
+            setTextColor(0xFFD7E9FF.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        header.addView(TextView(this).apply {
+            text = "آپ کے الفاظ، آپ کی آواز"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        header.addView(TextView(this).apply {
+            text = "اردو اور ہندی متن کو آواز میں سنیں"
+            textSize = 15f
+            setTextColor(0xFFEAF3FF.toInt())
+        })
+        page.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        page.addView(sectionTitle("زبان منتخب کریں", "اپنی تحریر کی زبان منتخب کریں"), topMargin(20))
+        val languageRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = rounded(Color.WHITE, 18, 0xFFDCE7F2.toInt())
+        }
+        val urduButton = Button(this).apply {
             text = "اردو"
-            setOnClickListener { language = "ur"; status.text = "زبان: اردو" }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        languageRow.addView(Button(this).apply {
+            isAllCaps = false
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            background = rounded(blue, 14)
+            setOnClickListener {
+                language = "ur"
+                status.text = "اردو زبان منتخب ہے۔"
+                setLanguageButtonState(this, true, blue)
+                setLanguageButtonState(hindiButton, false, blue)
+            }
+        }
+        val hindiButton = Button(this).apply {
             text = "हिन्दी"
-            setOnClickListener { language = "hi"; status.text = "भाषा: हिन्दी" }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+            isAllCaps = false
+            textSize = 17f
+            setTextColor(ink)
+            background = rounded(Color.TRANSPARENT, 14)
+            setOnClickListener {
+                language = "hi"
+                status.text = "हिन्दी भाषा चुनी गई है।"
+                setLanguageButtonState(this, true, blue)
+                setLanguageButtonState(urduButton, false, blue)
+            }
+        }
+        hindiButtonRef = hindiButton
+        languageRow.addView(urduButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        languageRow.addView(hindiButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         page.addView(languageRow)
 
-        inputText = EditText(this).apply {
-            minLines = 5
-            gravity = Gravity.TOP
-            hint = "یہاں اردو یا ہندی متن لکھیں…"
-            textSize = 19f
+        page.addView(sectionTitle("اپنا متن لکھیں", "یہاں اپنا اردو یا ہندی پیغام درج کریں"), topMargin(22))
+        val editorCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(Color.WHITE, 20, 0xFFDCE7F2.toInt())
         }
-        page.addView(inputText, LinearLayout.LayoutParams(-1, 0, 1f))
-        page.addView(actionButton("متن کو آواز میں سنیں") { speak() })
-        page.addView(actionButton("آواز کو تحریر میں بدلیں") { startSpeechRecognition() })
-        page.addView(actionButton("تصویر منتخب کریں") {
-            status.text = "تصویر کا OCR ماڈیول ابھی شامل ہونا باقی ہے۔"
-            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }, 41)
+        inputText = EditText(this).apply {
+            minLines = 6
+            gravity = Gravity.TOP or Gravity.RIGHT
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            hint = "مثلاً: السلام علیکم، آپ کیسے ہیں؟"
+            textSize = 19f
+            setTextColor(ink)
+            setHintTextColor(0xFF9AAABD.toInt())
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = null
+        }
+        editorCard.addView(inputText, LinearLayout.LayoutParams(-1, -2))
+        editorCard.addView(TextView(this).apply {
+            text = "آواز بنانے سے پہلے اپنا متن اچھی طرح دیکھ لیں۔"
+            textSize = 12f
+            setTextColor(muted)
+            setPadding(dp(8), dp(8), dp(8), 0)
         })
-        page.addView(actionButton("آواز MP3 / آڈیو فائل میں محفوظ کریں") { saveAudio() })
-        page.addView(actionButton("اسٹاپ") { if (ttsReady) tts.stop() })
+        page.addView(editorCard)
 
+        page.addView(sectionTitle("آواز کے اختیارات", "سنیں یا آڈیو فائل بنائیں"), topMargin(22))
+        page.addView(primaryButton("▶   متن کو آواز میں سنیں", blue) { speak() }, topMargin(8))
+        page.addView(primaryButton("♫   آڈیو فائل محفوظ کریں  (WAV)", navy) { saveAudio() }, topMargin(10))
+
+        val secondaryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        secondaryRow.addView(secondaryButton("■  اسٹاپ") { if (ttsReady) tts.stop() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
+        secondaryRow.addView(secondaryButton("🎙  بول کر لکھیں") { startSpeechRecognition() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
+        page.addView(secondaryRow, topMargin(10))
+        page.addView(secondaryButton("▧  تصویر منتخب کریں") {
+            status.text = "تصویر سے متن نکالنے کا OCR فیچر ابھی مکمل نہیں ہے۔"
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }, 41)
+        }, topMargin(10))
+
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(0xFFE8F1FA.toInt(), 16)
+        }
+        statusCard.addView(TextView(this).apply {
+            text = "حالت"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(blue)
+        })
         status = TextView(this).apply {
             text = "آواز کا انجن شروع ہو رہا ہے…"
             textSize = 14f
-            setPadding(0, 14, 0, 0)
+            setTextColor(ink)
+            setPadding(0, dp(5), 0, 0)
         }
-        page.addView(status)
-        setContentView(ScrollView(this).apply { addView(page) })
+        statusCard.addView(status)
+        page.addView(statusCard, topMargin(18))
+
+        page.addView(TextView(this).apply {
+            text = "نوٹ: دستیاب آوازیں آپ کے فون کے Text-to-Speech انجن پر منحصر ہیں۔"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            setPadding(dp(8), dp(16), dp(8), 0)
+        })
+
+        setContentView(ScrollView(this).apply {
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(8))
+            addView(page)
+        })
     }
 
-    private fun actionButton(label: String, action: () -> Unit) =
-        Button(this).apply { text = label; setOnClickListener { action() } }
+    private var hindiButtonRef: Button? = null
+    private val hindiButton: Button get() = hindiButtonRef!!
+
+    private fun setLanguageButtonState(button: Button, selected: Boolean, blue: Int) {
+        button.setTextColor(if (selected) Color.WHITE else Color.rgb(31, 48, 68))
+        button.background = rounded(if (selected) blue else Color.TRANSPARENT, 14)
+    }
+
+    private fun topMargin(top: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
+
+    private fun sectionTitle(title: String, subtitle: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 18f
+                setTextColor(Color.rgb(25, 49, 75))
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(Color.rgb(104, 121, 140))
+                setPadding(0, dp(3), 0, dp(9))
+            })
+        }
+    }
+
+    private fun primaryButton(label: String, color: Int, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = rounded(color, 16)
+            elevation = dp(2).toFloat()
+            setOnClickListener { action() }
+        }
+
+    private fun secondaryButton(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.rgb(30, 77, 126))
+            background = rounded(Color.WHITE, 15, 0xFFD6E3F0.toInt())
+            setOnClickListener { action() }
+        }
 
     private fun selectedLocale(): Locale =
         if (language == "ur") Locale("ur", "PK") else Locale("hi", "IN")
