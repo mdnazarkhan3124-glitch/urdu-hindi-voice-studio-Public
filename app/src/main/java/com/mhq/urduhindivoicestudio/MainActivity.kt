@@ -459,6 +459,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }.start()
     }
+    private fun copyTessAssetsIfNeeded(): File {
+        val tessDir = File(filesDir, "tessdata")
+        if (!tessDir.exists()) tessDir.mkdirs()
+        listOf("urd", "hin").forEach { code ->
+            val target = File(tessDir, "$code.traineddata")
+            if (!target.exists() || target.length() == 0L) {
+                assets.open("tessdata/$code.traineddata").use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        return filesDir
+    }
     @Deprecated("Deprecated in Android, retained for compatibility with the image picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -492,7 +505,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
             } catch (error: Exception) {
-                api?.end()
+                api?.recycle()
                 runOnUiThread {
                     status.text = "تصویر سے متن نہیں نکل سکا: ${error.localizedMessage ?: "OCR خرابی"}"
                 }
