@@ -21,9 +21,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.*
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.googlecode.tesseract.android.TessBaseAPI
+import android.graphics.BitmapFactory
+import java.io.FileOutputStream
+import java.io.InputStream
 import androidx.core.app.ActivityCompat
 import java.io.File
 import java.util.Locale
@@ -422,37 +423,59 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         recognizer?.startListening(intent)
     }
 
+    private fun copyTessAssetsIfNeeded(): File {
+        val tessDir = File(filesDir, "tessdata")
+        if (!tessDir.exists()) tessDir.mkdirs()
+        listOf("urd", "hin").forEach { code ->
+            val target = File(tessDir, "$code.traineddata")
+            if (!target.exists() || target.length() == 0L) {
+                assets.open("tessdata/$code.traineddata").use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        return filesDir
+    }
+
     @Deprecated("Deprecated in Android, retained for compatibility with the image picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 41 || resultCode != RESULT_OK || data?.data == null) return
         val imageUri = data.data!!
-        if (language == "ur") {
-            status.text = "اردو تصویر خوانی کے لیے اردو رسم الخط کا OCR ماڈل درکار ہے۔ موجودہ بلڈ میں اردو OCR ابھی شامل نہیں۔"
-            return
-        }
-        try {
-            val image = InputImage.fromFilePath(this, imageUri)
-            status.text = "تصویر سے ہندی متن پڑھا جا رہا ہے…"
-            val textRecognizer = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
-            textRecognizer.process(image)
-                .addOnSuccessListener { result ->
-                    val extracted = result.text.trim()
-                    if (extracted.isNotEmpty()) {
+        status.text = "تصویر سے متن نکالا جا رہا ہے…"
+        Thread {
+            var api: TessBaseAPI? = null
+            try {
+                val bitmap = contentResolver.openInputStream(imageUri)?.use { input ->
+                    BitmapFactory.decodeStream(input)
+                } ?: throw IllegalStateException("تصویر نہیں کھل سکی")
+                val dataPath = copyTessAssetsIfNeeded().absolutePath
+                api = TessBaseAPI()
+                val code = if (language == "ur") "urd" else "hin"
+                if (!api.init(dataPath, code, TessBaseAPI.OEM_LSTM_ONLY)) {
+                    throw IllegalStateException("منتخب زبان کا OCR ماڈل شروع نہیں ہو سکا")
+                }
+                api.setImage(bitmap)
+                val extracted = api.utF8Text?.trim().orEmpty()
+                api.end()
+                bitmap.recycle()
+                runOnUiThread {
+                    if (extracted.isNotBlank()) {
                         inputText.setText(extracted)
-                        status.text = "تصویر سے ہندی متن نکال کر تحریری خانے میں ڈال دیا گیا۔"
+                        status.text = if (language == "ur")
+                            "تصویر سے اردو متن نکال کر تحریری خانے میں ڈال دیا گیا۔"
+                        else "تصویر سے ہندی متن نکال کر تحریری خانے میں ڈال دیا گیا۔"
                     } else {
-                        status.text = "تصویر میں ہندی متن نہیں ملا۔ صاف اور سیدھی تصویر منتخب کریں۔"
+                        status.text = "تصویر میں متن نہیں ملا۔ صاف، روشن اور سیدھی تصویر منتخب کریں۔"
                     }
-                    textRecognizer.close()
                 }
-                .addOnFailureListener { error ->
+            } catch (error: Exception) {
+                api?.end()
+                runOnUiThread {
                     status.text = "تصویر سے متن نہیں نکل سکا: ${error.localizedMessage ?: "OCR خرابی"}"
-                    textRecognizer.close()
                 }
-        } catch (error: Exception) {
-            status.text = "تصویر کھولی نہیں جا سکی: ${error.localizedMessage ?: "نامعلوم خرابی"}"
-        }
+            }
+        }.start()
     }
 
     override fun onDestroy() {
