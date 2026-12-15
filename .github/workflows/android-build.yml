@@ -23,7 +23,7 @@ jobs:
       - name: Download offline OCR language data
         run: |
           mkdir -p app/src/main/assets/tessdata
-          curl -fL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.0.0/urd.traineddata -o app/src/main/assets/tessdata/urd.traineddata
+          curl -fL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/urd.traineddata -o app/src/main/assets/tessdata/urd.traineddata
           curl -fL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.0.0/hin.traineddata -o app/src/main/assets/tessdata/hin.traineddata
           test -s app/src/main/assets/tessdata/urd.traineddata
           test -s app/src/main/assets/tessdata/hin.traineddata
