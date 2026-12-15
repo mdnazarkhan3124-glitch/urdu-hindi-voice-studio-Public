@@ -46,6 +46,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var voiceGender = "female"
     private var playbackText = ""
     @Volatile private var playbackCharIndex = 0
+    @Volatile private var playbackBaseIndex = 0
     @Volatile private var playbackPaused = false
     private lateinit var maleVoiceButton: Button
     private lateinit var femaleVoiceButton: Button
@@ -380,7 +381,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     runOnUiThread { status.text = "آواز تیار ہو رہی ہے…" }
                 }
                 override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                    if (utteranceId == "studio-play") playbackCharIndex = start
+                    if (utteranceId == "studio-play") playbackCharIndex = playbackBaseIndex + start
                 }
                 override fun onDone(utteranceId: String?) {
                     runOnUiThread {
@@ -422,7 +423,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (playbackText.isBlank()) { status.text = "پہلے متن لکھیں۔"; return }
         if (!prepareVoice()) return
         val start = playbackCharIndex.coerceIn(0, playbackText.length)
-        val remaining = playbackText.substring(start).trimStart()
+        val remaining = playbackText.substring(start)
+        playbackBaseIndex = start
         if (remaining.isBlank()) {
             playbackText = ""
             playbackCharIndex = 0
