@@ -76,13 +76,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(24))
+            setPadding(dp(12), dp(10), dp(12), dp(14))
             setBackgroundColor(pale)
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(22), dp(20), dp(22))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(navy, blue)
@@ -98,7 +98,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         header.addView(TextView(this).apply {
             text = "آپ کے الفاظ، آپ کی آواز"
-            textSize = 25f
+            textSize = 21f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, dp(8), 0, dp(4))
@@ -110,7 +110,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         page.addView(header, LinearLayout.LayoutParams(-1, -2))
 
-        page.addView(sectionTitle("زبان منتخب کریں", "اپنی تحریر کی زبان منتخب کریں"), topMargin(20))
+        page.addView(sectionTitle("زبان منتخب کریں", "اپنی تحریر کی زبان منتخب کریں"), topMargin(10))
         val languageRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(5), dp(5), dp(5), dp(5))
@@ -120,7 +120,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val urduButton = Button(this).apply {
             text = "اردو"
             isAllCaps = false
-            textSize = 17f
+            textSize = 15f
             setTextColor(Color.WHITE)
             background = rounded(blue, 14)
             setOnClickListener {
@@ -133,7 +133,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         hindiButton = Button(this).apply {
             text = "हिन्दी"
             isAllCaps = false
-            textSize = 17f
+            textSize = 15f
             setTextColor(ink)
             background = rounded(Color.TRANSPARENT, 14)
             setOnClickListener {
@@ -143,11 +143,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setLanguageButtonState(urduButton, false, blue)
             }
         }
-        languageRow.addView(urduButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        languageRow.addView(hindiButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        languageRow.addView(urduButton, LinearLayout.LayoutParams(0, dp(42), 1f))
+        languageRow.addView(hindiButton, LinearLayout.LayoutParams(0, dp(42), 1f))
         page.addView(languageRow)
 
-        page.addView(sectionTitle("آواز کی قسم منتخب کریں", "فون میں دستیاب مردانہ یا زنانہ آواز منتخب کریں"), topMargin(18))
+        page.addView(sectionTitle("آواز کی قسم منتخب کریں", "فون میں دستیاب مردانہ یا زنانہ آواز منتخب کریں"), topMargin(9))
         val voiceRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(5), dp(5), dp(5), dp(5))
@@ -165,23 +165,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 15f
             setOnClickListener { chooseVoiceGender("female") }
         }
-        voiceRow.addView(maleVoiceButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        voiceRow.addView(femaleVoiceButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        voiceRow.addView(maleVoiceButton, LinearLayout.LayoutParams(0, dp(42), 1f))
+        voiceRow.addView(femaleVoiceButton, LinearLayout.LayoutParams(0, dp(42), 1f))
         page.addView(voiceRow)
         updateVoiceButtons(blue)
 
-        page.addView(sectionTitle("اپنا متن لکھیں", "یہاں اپنا اردو یا ہندی پیغام درج کریں"), topMargin(22))
+        page.addView(sectionTitle("اپنا متن لکھیں", "یہاں اپنا اردو یا ہندی پیغام درج کریں"), topMargin(11))
         val editorCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = rounded(Color.WHITE, 20, 0xFFDCE7F2.toInt())
         }
         inputText = EditText(this).apply {
-            minLines = 6
+            minLines = 3
             gravity = Gravity.TOP or Gravity.RIGHT
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             hint = "مثلاً: السلام علیکم، آپ کیسے ہیں؟"
-            textSize = 19f
+            textSize = 17f
             setTextColor(ink)
             setHintTextColor(0xFF9AAABD.toInt())
             setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -200,14 +200,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         page.addView(editorCard)
 
-        page.addView(sectionTitle("آواز کے اختیارات", "سنیں یا آڈیو فائل بنائیں"), topMargin(22))
+        page.addView(sectionTitle("آواز کے اختیارات", "سنیں یا آڈیو فائل بنائیں"), topMargin(11))
         page.addView(primaryButton("▶   متن کو آواز میں سنیں", blue) { speak() }, topMargin(8))
         page.addView(primaryButton("♫   آڈیو فائل محفوظ کریں  (WAV)", navy) { saveAudio() }, topMargin(10))
 
         val playbackRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playbackRow.addView(secondaryButton("Ⅱ  روکیں") { pauseSpeech() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(5) })
-        playbackRow.addView(secondaryButton("▶  دوبارہ چلائیں") { resumeSpeech() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
-        playbackRow.addView(secondaryButton("■  اسٹاپ") { stopSpeech() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(5) })
+        playbackRow.addView(secondaryButton("Ⅱ  روکیں") { pauseSpeech() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        playbackRow.addView(secondaryButton("▶  دوبارہ چلائیں") { resumeSpeech() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
+        playbackRow.addView(secondaryButton("■  اسٹاپ") { stopSpeech() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
         page.addView(playbackRow, topMargin(10))
 
         speechButton = primaryButton("🎙  بول کر لکھیں", blue) { startSpeechRecognition() }
@@ -235,7 +235,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, dp(5), 0, 0)
         }
         statusCard.addView(status)
-        page.addView(statusCard, topMargin(18))
+        page.addView(statusCard, topMargin(9))
 
         page.addView(TextView(this).apply {
             text = "نوٹ: دستیاب آوازیں آپ کے فون کے Text-to-Speech انجن پر منحصر ہیں۔"
@@ -265,7 +265,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@MainActivity).apply {
                 text = title
-                textSize = 18f
+                textSize = 16f
                 setTextColor(Color.rgb(25, 49, 75))
                 typeface = Typeface.DEFAULT_BOLD
             })
@@ -636,9 +636,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
                 api.setVariable("preserve_interword_spaces", "1")
-                api.setImage(bitmap)
+                // Enlarge small phone photos before OCR; keep aspect ratio and limit memory use.
+                val scale = minOf(2.0f, 3200f / maxOf(bitmap.width, bitmap.height))
+                val ocrBitmap = if (scale > 1.05f)
+                    Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+                else bitmap
+                api.setImage(ocrBitmap)
                 val extracted = api.getUTF8Text()?.trim().orEmpty()
                 api.recycle()
+                if (ocrBitmap !== bitmap) ocrBitmap.recycle()
                 bitmap.recycle()
                 runOnUiThread {
                     if (extracted.isNotBlank()) {
