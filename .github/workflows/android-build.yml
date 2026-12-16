@@ -39,6 +39,17 @@ jobs:
           test -s app/src/main/assets/whisper/tiny-encoder.int8.onnx
           test -s app/src/main/assets/whisper/tiny-decoder.int8.onnx
           test -s app/src/main/assets/whisper/tiny-tokens.txt
+      - name: Download offline male Urdu and Hindi voices
+        run: |
+          mkdir -p app/src/main/assets/piper
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ur_PK-fasih-medium.tar.bz2 -o /tmp/piper-ur.tar.bz2
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-rohan-medium.tar.bz2 -o /tmp/piper-hi.tar.bz2
+          tar -xjf /tmp/piper-ur.tar.bz2 -C app/src/main/assets/piper
+          tar -xjf /tmp/piper-hi.tar.bz2 -C app/src/main/assets/piper
+          test -s app/src/main/assets/piper/vits-piper-ur_PK-fasih-medium/ur_PK-fasih-medium.onnx
+          test -s app/src/main/assets/piper/vits-piper-hi_IN-rohan-medium/hi_IN-rohan-medium.onnx
+          test -s app/src/main/assets/piper/vits-piper-ur_PK-fasih-medium/tokens.txt
+          test -s app/src/main/assets/piper/vits-piper-hi_IN-rohan-medium/tokens.txt
       - name: Build debug APK
         run: gradle :app:assembleDebug
       - name: Upload APK
