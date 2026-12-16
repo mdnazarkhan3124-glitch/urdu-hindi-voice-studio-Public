@@ -11,6 +11,9 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaRecorder
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -27,6 +30,10 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.FileOutputStream
@@ -51,6 +58,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var playbackPaused = false
     private lateinit var maleVoiceButton: Button
     private lateinit var femaleVoiceButton: Button
+    @Volatile private var offlineTts: OfflineTts? = null
+    @Volatile private var offlineTrack: AudioTrack? = null
+    @Volatile private var offlinePaused = false
+    @Volatile private var offlineGenerating = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,7 +159,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         languageRow.addView(hindiButton, LinearLayout.LayoutParams(0, dp(42), 1f))
         page.addView(languageRow)
 
-        page.addView(sectionTitle("آواز کی قسم منتخب کریں", "فون میں دستیاب مردانہ یا زنانہ آواز منتخب کریں"), topMargin(9))
+        page.addView(sectionTitle("آواز کی قسم منتخب کریں", "مردانہ آواز ایپ کے اندر آف لائن ہے؛ زنانہ آواز فون کے TTS سے چلے گی"), topMargin(9))
         val voiceRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(5), dp(5), dp(5), dp(5))
@@ -324,6 +335,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun chooseVoiceGender(gender: String) {
         voiceGender = gender
         updateVoiceButtons()
+        if (gender == "male") {
+            status.text = if (language == "ur") "اردو مردانہ آف لائن آواز منتخب ہے۔" else "हिंदी पुरुष ऑफलाइन आवाज़ चुनी गई है।"
+            return
+        }
         if (!ttsReady) {
             status.text = "آواز کا انجن ابھی تیار نہیں ہوا۔"
             return
@@ -349,6 +364,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun prepareVoice(): Boolean {
+        if (voiceGender == "male") return true
         if (!ttsReady) {
             status.text = "آواز کا انجن ابھی تیار نہیں؛ چند لمحے بعد دوبارہ کوشش کریں۔"
             return false
@@ -419,6 +435,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speak() {
         val value = inputText.text.toString().trim()
         if (value.isEmpty()) { status.text = "پہلے متن لکھیں۔"; return }
+        if (voiceGender == "male") { speakOfflineMale(value); return }
         if (!prepareVoice()) return
         playbackText = value
         playbackCharIndex = 0
@@ -448,6 +465,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun pauseSpeech() {
+        if (voiceGender == "male") {
+            offlineTrack?.pause()
+            offlinePaused = true
+            status.text = "مردانہ آواز روک دی گئی ہے۔ دوبارہ چلانے کے لیے Play دبائیں۔"
+            return
+        }
         if (!ttsReady || playbackText.isBlank()) return
         playbackPaused = true
         tts.stop()
@@ -455,11 +478,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun resumeSpeech() {
+        if (voiceGender == "male") {
+            val track = offlineTrack
+            if (offlinePaused && track != null) { track.play(); offlinePaused = false; status.text = "مردانہ آواز دوبارہ چل رہی ہے۔" }
+            else speak()
+            return
+        }
         if (playbackPaused && playbackText.isNotBlank()) speakFromCurrentPosition()
         else speak()
     }
 
     private fun stopSpeech() {
+        offlineTrack?.let { try { it.pause(); it.flush(); it.stop(); it.release() } catch (_: Exception) {} }
+        offlineTrack = null
+        offlinePaused = false
         if (ttsReady) tts.stop()
         playbackPaused = false
         playbackText = ""
@@ -470,6 +502,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun saveAudio() {
         val value = inputText.text.toString().trim()
         if (value.isEmpty()) { status.text = "پہلے متن لکھیں، پھر آڈیو محفوظ کریں۔"; return }
+        if (voiceGender == "male") { saveOfflineMaleAudio(value); return }
         if (!prepareVoice()) return
         val temp = File(cacheDir, "studio-audio-${System.currentTimeMillis()}.wav")
         tempFileForSave = temp
@@ -479,6 +512,91 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             tempFileForSave = null
             status.text = "آڈیو فائل نہیں بن سکی؛ TTS انجن نے درخواست قبول نہیں کی۔"
         }
+    }
+
+    private fun copyAssetFolder(assetPath: String, target: File) {
+        val children = assets.list(assetPath) ?: emptyArray()
+        if (children.isEmpty()) {
+            target.parentFile?.mkdirs()
+            assets.open(assetPath).use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        } else {
+            if (!target.exists()) target.mkdirs()
+            for (child in children) copyAssetFolder("$assetPath/$child", File(target, child))
+        }
+    }
+
+    private fun createMaleOfflineTts(): OfflineTts {
+        val langFolder = if (language == "ur") "vits-piper-ur_PK-fasih-medium" else "vits-piper-hi_IN-rohan-medium"
+        val modelFile = if (language == "ur") "ur_PK-fasih-medium.onnx" else "hi_IN-rohan-medium.onnx"
+        val root = File(filesDir, "piper/$langFolder")
+        if (!File(root, modelFile).exists()) copyAssetFolder("piper/$langFolder", root)
+        val model = OfflineTtsVitsModelConfig(
+            model = File(root, modelFile).absolutePath,
+            tokens = File(root, "tokens.txt").absolutePath,
+            dataDir = File(root, "espeak-ng-data").absolutePath
+        )
+        return OfflineTts(config = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(vits = model, numThreads = 2, debug = false, provider = "cpu")
+        ))
+    }
+
+    private fun speakOfflineMale(value: String) {
+        if (offlineGenerating) { status.text = "مردانہ آواز تیار ہو رہی ہے، ذرا انتظار کریں۔"; return }
+        offlineGenerating = true
+        offlineTrack?.let { try { it.release() } catch (_: Exception) {} }
+        offlineTrack = null
+        status.text = if (language == "ur") "اردو مردانہ آواز تیار ہو رہی ہے…" else "हिंदी पुरुष आवाज़ तैयार हो रही है…"
+        Thread {
+            try {
+                val engine = offlineTts ?: createMaleOfflineTts().also { offlineTts = it }
+                val audio = engine.generate(value, sid = 0, speed = 1.0f)
+                runOnUiThread {
+                    try {
+                        val track = AudioTrack.Builder()
+                            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .setAudioFormat(android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(audio.sampleRate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .setBufferSizeInBytes(maxOf(audio.samples.size * 4, AudioTrack.getMinBufferSize(audio.sampleRate, AudioManager.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_FLOAT)))
+                            .build()
+                        offlineTrack = track
+                        track.play()
+                        track.write(audio.samples, 0, audio.samples.size, AudioTrack.WRITE_BLOCKING)
+                        track.setNotificationMarkerPosition(audio.samples.size)
+                        track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                            override fun onMarkerReached(t: AudioTrack) {
+                                status.text = "مردانہ آواز مکمل ہو گئی۔"
+                                try { t.release() } catch (_: Exception) {}
+                                if (offlineTrack === t) offlineTrack = null
+                            }
+                            override fun onPeriodicNotification(t: AudioTrack) {}
+                        })
+                        status.text = if (language == "ur") "اردو مردانہ آواز چل رہی ہے۔" else "हिंदी पुरुष आवाज़ चल रही है।"
+                    } catch (e: Exception) {
+                        status.text = "مردانہ آواز چلانے میں خرابی: ${e.localizedMessage ?: "نامعلوم خرابی"}"
+                    } finally { offlineGenerating = false }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "آف لائن مردانہ آواز تیار نہیں ہوئی: ${e.localizedMessage ?: "ماڈل کی خرابی"}"; offlineGenerating = false }
+            }
+        }.start()
+    }
+
+    private fun saveOfflineMaleAudio(value: String) {
+        if (offlineGenerating) { status.text = "مردانہ آواز تیار ہو رہی ہے، ذرا انتظار کریں۔"; return }
+        offlineGenerating = true
+        status.text = "مردانہ آڈیو فائل بن رہی ہے…"
+        Thread {
+            try {
+                val engine = offlineTts ?: createMaleOfflineTts().also { offlineTts = it }
+                val audio = engine.generate(value, sid = 0, speed = 1.0f)
+                val temp = File(cacheDir, "studio-male-${System.currentTimeMillis()}.wav")
+                if (!audio.save(temp.absolutePath)) throw IllegalStateException("WAV فائل محفوظ نہیں ہوئی")
+                tempFileForSave = temp
+                runOnUiThread { offlineGenerating = false; saveGeneratedAudio() }
+            } catch (e: Exception) {
+                runOnUiThread { offlineGenerating = false; status.text = "مردانہ آڈیو محفوظ نہیں ہوئی: ${e.localizedMessage ?: "نامعلوم خرابی"}" }
+            }
+        }.start()
     }
 
     private var tempFileForSave: File? = null
