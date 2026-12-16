@@ -556,7 +556,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                             .setAudioFormat(android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(audio.sampleRate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
                             .setTransferMode(AudioTrack.MODE_STREAM)
-                            .setBufferSizeInBytes(maxOf(audio.samples.size * 4, AudioTrack.getMinBufferSize(audio.sampleRate, AudioManager.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_FLOAT)))
+                            .setBufferSizeInBytes(maxOf(audio.samples.size * 4, AudioTrack.getMinBufferSize(audio.sampleRate, AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_FLOAT)))
                             .build()
                         offlineTrack = track
                         track.play()
@@ -642,7 +642,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isRecording = false
             try { audioRecord?.stop() } catch (_: Exception) {}
             speechButton.text = "🎙  بول کر لکھیں"
-            status.text = "ریکارڈنگ بند ہو رہی ہے، متن تیار کیا جا رہا ہے…"
+            status.text = "ریکارڈنگ بند ہو رہی ہے، آخری الفاظ مکمل کیے جا رہے ہیں…"
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -651,11 +651,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         isRecording = true
+        inputText.setText("")
         speechButton.text = "■  ریکارڈنگ مکمل کریں"
         status.text = "آف لائن آواز کا ماڈل تیار ہو رہا ہے…"
         Thread {
             var localRecorder: AudioRecord? = null
             var localRecognizer: OfflineRecognizer? = null
+            var partialThread: Thread? = null
+            val recorded = java.util.Collections.synchronizedList(ArrayList<Float>())
             try {
                 val modelDir = "whisper"
                 val modelConfig = OfflineModelConfig(
@@ -679,37 +682,72 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (!isRecording) {
                     runOnUiThread {
                         speechButton.text = "🎙  بول کر لکھیں"
-                        status.text = "ریکارڈنگ شروع ہونے سے پہلے منسوخ کر دی گئی۔ دوبارہ بٹن دبائیں۔"
+                        status.text = "ریکارڈنگ منسوخ کر دی گئی۔"
                     }
                     return@Thread
                 }
                 val sampleRate = 16000
                 val minBuffer = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minBuffer <= 0) throw IllegalStateException("مائیکروفون شروع نہیں ہو سکا")
-                localRecorder = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2)
+                localRecorder = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 4)
                 audioRecord = localRecorder
                 if (localRecorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("مائیکروفون دستیاب نہیں")
                 localRecorder.startRecording()
-                runOnUiThread { status.text = "اب بولیں؛ مکمل ہونے پر ریکارڈنگ مکمل کریں دبائیں۔" }
+                runOnUiThread { status.text = "اب بولیں؛ آپ کے الفاظ بولتے وقت ہی لکھائی میں ظاہر ہوں گے۔" }
+
+                // Whisper is an offline, non-streaming model. Re-decode the growing recording
+                // periodically to show live partial text while the microphone keeps recording.
+                partialThread = Thread {
+                    var lastDecodedSamples = 0
+                    while (isRecording) {
+                        try { Thread.sleep(2500) } catch (_: InterruptedException) { break }
+                        if (!isRecording) break
+                        val snapshot = synchronized(recorded) { recorded.toFloatArray() }
+                        if (snapshot.size < sampleRate * 2 || snapshot.size - lastDecodedSamples < sampleRate) continue
+                        lastDecodedSamples = snapshot.size
+                        try {
+                            val recognizer = localRecognizer ?: break
+                            val stream = recognizer.createStream()
+                            stream.acceptWaveform(snapshot, sampleRate = sampleRate)
+                            recognizer.decode(stream)
+                            val partial = recognizer.getResult(stream).text.trim()
+                            stream.release()
+                            if (partial.isNotBlank()) runOnUiThread {
+                                if (isRecording) {
+                                    inputText.setText(partial)
+                                    inputText.setSelection(inputText.text.length)
+                                    status.text = "آواز سنی جا رہی ہے؛ تحریر ساتھ ساتھ آ رہی ہے…"
+                                }
+                            }
+                        } catch (_: Exception) { }
+                    }
+                }.apply { start() }
+
                 val buffer = ShortArray(2048)
-                val recorded = ArrayList<Float>()
                 while (isRecording) {
                     val count = localRecorder.read(buffer, 0, buffer.size)
-                    if (count > 0) for (i in 0 until count) recorded.add(buffer[i] / 32768.0f)
+                    if (count > 0) synchronized(recorded) {
+                        for (i in 0 until count) recorded.add(buffer[i] / 32768.0f)
+                    }
                 }
                 try { localRecorder.stop() } catch (_: Exception) {}
+                try { partialThread?.join() } catch (_: InterruptedException) {}
                 localRecorder.release()
                 audioRecord = null
-                if (recorded.isEmpty()) throw IllegalStateException("آواز ریکارڈ نہیں ہوئی؛ دوبارہ کوشش کریں۔")
-                runOnUiThread { status.text = "آواز کو آف لائن متن میں بدلا جا رہا ہے…" }
+                val finalSamples = synchronized(recorded) { recorded.toFloatArray() }
+                if (finalSamples.isEmpty()) throw IllegalStateException("آواز ریکارڈ نہیں ہوئی؛ دوبارہ کوشش کریں۔")
+                runOnUiThread { status.text = "آخری الفاظ کی شناخت مکمل ہو رہی ہے…"}
                 val stream = localRecognizer.createStream()
-                stream.acceptWaveform(recorded.toFloatArray(), sampleRate = sampleRate)
+                stream.acceptWaveform(finalSamples, sampleRate = sampleRate)
                 localRecognizer.decode(stream)
                 val resultText = localRecognizer.getResult(stream).text.trim()
                 stream.release()
                 runOnUiThread {
-                    if (resultText.isNotBlank()) { inputText.setText(resultText); status.text = "آف لائن آواز کی شناخت مکمل ہو گئی۔" }
-                    else status.text = "آواز سے متن نہیں بن سکا۔ واضح آواز کے ساتھ دوبارہ کوشش کریں۔"
+                    if (resultText.isNotBlank()) {
+                        inputText.setText(resultText)
+                        inputText.setSelection(inputText.text.length)
+                        status.text = "آف لائن آواز سے متن مکمل ہو گیا۔"
+                    } else status.text = "آواز سے متن نہیں بن سکا۔ واضح آواز کے ساتھ دوبارہ کوشش کریں۔"
                     speechButton.text = "🎙  بول کر لکھیں"
                 }
             } catch (error: Exception) {
@@ -719,6 +757,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 audioRecord = null
                 localRecognizer?.release()
                 isRecording = false
+                runOnUiThread { speechButton.text = "🎙  بول کر لکھیں" }
             }
         }.start()
     }
