@@ -27,6 +27,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.FileOutputStream
 import java.io.InputStream
